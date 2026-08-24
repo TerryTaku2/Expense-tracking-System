@@ -326,6 +326,10 @@ main {
     height: 150px;
   }
 
+  .balance-amount {
+    font-size: clamp(1.05rem, 6.5vw, 1.5rem);
+  }
+
   .stat-row {
     gap: 8px;
   }
@@ -449,6 +453,8 @@ main {
   align-items: center;
   justify-content: center;
   text-align: center;
+  padding: 0 14px;
+  box-sizing: border-box;
 }
 
 .balance-label {
@@ -460,10 +466,11 @@ main {
 }
 
 .balance-amount {
-  font-size: 1.9rem;
+  font-size: clamp(1.15rem, 5.5vw, 1.9rem);
   font-weight: 800;
   margin-top: 4px;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .balance-amount.positive { color: var(--success); }
