@@ -7,6 +7,7 @@ from datetime import date, timedelta
 
 from flask import (Flask, Response, jsonify, redirect, render_template,
                     request, send_from_directory, url_for)
+from flask_compress import Compress
 from flask_login import (LoginManager, UserMixin, current_user, login_required,
                           login_user, logout_user)
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -16,6 +17,7 @@ import database
 
 app = Flask(__name__)
 application = app  # some WSGI hosts (e.g. PythonAnywhere) look for this name
+Compress(app)
 
 ALLOWED_RECEIPT_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp", "pdf"}
 _DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_hex(16))
