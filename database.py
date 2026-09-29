@@ -111,6 +111,15 @@ def init_db():
         """
     )
 
+    # Account-level subscription controls. is_super_admin is a
+    # developer-only flag that no route or form ever sets -- only the
+    # `flask grant-super-admin` CLI command does (see app.py).
+    _ensure_column(conn, "users", "is_super_admin", "is_super_admin INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "users", "suspended", "suspended INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "users", "suspension_message", "suspension_message TEXT")
+    _ensure_column(conn, "users", "suspended_at", "suspended_at TEXT")
+    _ensure_column(conn, "users", "last_active_at", "last_active_at TEXT")
+
     _migrate_legacy_single_user_table(
         conn, "days",
         """
@@ -240,6 +249,53 @@ def create_user(email, password, business_name):
     )
     conn.commit()
     return cur.lastrowid
+
+
+def touch_last_active(user_id):
+    conn = get_connection()
+    conn.execute(
+        "UPDATE users SET last_active_at = datetime('now', 'localtime') WHERE id = ?", (user_id,)
+    )
+    conn.commit()
+
+
+def set_super_admin(email, is_super_admin):
+    conn = get_connection()
+    cur = conn.execute(
+        "UPDATE users SET is_super_admin = ? WHERE email = ?",
+        (1 if is_super_admin else 0, email.lower().strip()),
+    )
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def list_users():
+    rows = get_connection().execute(
+        """
+        SELECT u.id, u.email, u.business_name, u.created_at, u.last_active_at,
+               u.is_super_admin, u.suspended, u.suspension_message, u.suspended_at,
+               (SELECT COUNT(*) FROM days d WHERE d.user_id = u.id) AS days_tracked
+        FROM users u
+        ORDER BY u.last_active_at IS NULL, u.last_active_at DESC, u.id DESC
+        """
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def set_user_suspended(user_id, suspended, message=None):
+    conn = get_connection()
+    if suspended:
+        conn.execute(
+            """
+            UPDATE users SET suspended = 1, suspension_message = ?,
+                             suspended_at = datetime('now', 'localtime')
+            WHERE id = ? AND is_super_admin = 0
+            """,
+            (message, user_id),
+        )
+    else:
+        conn.execute("UPDATE users SET suspended = 0 WHERE id = ?", (user_id,))
+    conn.commit()
 
 
 # ---------- Days ----------

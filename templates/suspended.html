@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Account suspended - Expense Tracker</title>
+  {% include "_pwa_head.html" %}
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  {% include "_icons.html" %}
+
+  <main class="auth-page">
+    <div class="card setup-card fade-in auth-card">
+      <div class="setup-icon"><svg class="icon"><use href="#icon-lock"/></svg></div>
+      <h2>Subscription payment required</h2>
+      <div class="suspended-notice">{{ message }}</div>
+      <p class="balance-sub">Signed in as {{ current_user.email }}. Your data is kept safe and will be available again as soon as your account is restored.</p>
+      <div style="margin-top:16px;">
+        <button type="button" class="secondary" id="logout-btn" style="width:100%;">Log out</button>
+      </div>
+    </div>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+</body>
+</html>

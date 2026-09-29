@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Users - Expense Tracker</title>
+  {% include "_pwa_head.html" %}
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  {% include "_icons.html" %}
+  {% include "_topbar.html" %}
+
+  <main>
+    <div class="date-row">
+      <h1 class="page-heading">Users</h1>
+      <span class="balance-sub">{{ users|length }} account{{ '' if users|length == 1 else 's' }} &middot; {{ suspended_count }} suspended</span>
+    </div>
+
+    <div class="card fade-in">
+      <div class="table-wrap">
+        <table class="txn-table admin-users-table">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Last active</th>
+              <th>Signed up</th>
+              <th>Days tracked</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in users %}
+            <tr>
+              <td>
+                <div class="admin-user-name">{{ u.business_name or u.email }}</div>
+                {% if u.business_name %}<div class="admin-user-email">{{ u.email }}</div>{% endif %}
+              </td>
+              <td title="{{ u.last_active_at or 'Never' }}">
+                {{ u.last_active_at|time_ago(now) }}
+                {% if u.last_active_at %}<div class="admin-user-email">{{ u.last_active_at[:16] }}</div>{% endif %}
+              </td>
+              <td>{{ (u.created_at or '')[:10] }}</td>
+              <td>{{ u.days_tracked }}</td>
+              <td>
+                {% if u.is_super_admin %}
+                <span class="tag-pill">Admin</span>
+                {% elif u.suspended %}
+                <span class="tag-pill suspended" title="{{ u.suspension_message }}">Suspended</span>
+                {% if u.suspended_at %}<div class="admin-user-email">since {{ u.suspended_at[:10] }}</div>{% endif %}
+                {% else %}
+                <span class="tag-pill active">Active</span>
+                {% endif %}
+              </td>
+              <td class="admin-actions">
+                {% if u.is_super_admin %}
+                {% elif u.suspended %}
+                <form method="POST" action="{{ url_for('admin_unsuspend_user', user_id=u.id) }}"
+                      data-confirm="Restore access for {{ u.email }}?" onsubmit="return confirm(this.dataset.confirm);">
+                  <button type="submit" class="primary">Unsuspend</button>
+                </form>
+                {% else %}
+                <details class="suspend-details">
+                  <summary>Suspend</summary>
+                  <form method="POST" action="{{ url_for('admin_suspend_user', user_id=u.id) }}"
+                        data-confirm="Suspend {{ u.email }}? They will see the notice instead of their data." onsubmit="return confirm(this.dataset.confirm);">
+                    <label for="msg-{{ u.id }}">Message shown to this user</label>
+                    <textarea id="msg-{{ u.id }}" name="message" rows="3">{{ default_message }}</textarea>
+                    <button type="submit" class="danger">Suspend account</button>
+                  </form>
+                </details>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if not users %}
+      <div class="empty-state">No accounts yet.</div>
+      {% endif %}
+    </div>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+</body>
+</html>

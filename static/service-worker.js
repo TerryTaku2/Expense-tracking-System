@@ -1,4 +1,4 @@
-const CACHE_NAME = "expense-tracker-v3";
+const CACHE_NAME = "expense-tracker-v4";
 // Only truly static, account-agnostic assets. Page navigations are
 // deliberately excluded: the topbar is server-rendered with the logged-in
 // user's email/business name baked into the HTML, so caching a page and

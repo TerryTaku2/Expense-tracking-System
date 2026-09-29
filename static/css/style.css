@@ -613,6 +613,15 @@ button.secondary:hover {
   background: var(--border);
 }
 
+button.danger {
+  background: var(--danger);
+  color: white;
+}
+
+button.danger:hover {
+  transform: translateY(-1px);
+}
+
 button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -1239,6 +1248,16 @@ svg.icon {
   color: var(--warning);
 }
 
+.tag-pill.suspended {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.tag-pill.active {
+  color: var(--success);
+  background: var(--success-bg);
+}
+
 .budget-bar {
   height: 8px;
   border-radius: 999px;
@@ -1312,6 +1331,82 @@ svg.icon {
 
 .auth-switch a:hover {
   text-decoration: underline;
+}
+
+/* Account suspension */
+.suspended-notice {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--warning-bg);
+  color: var(--text);
+  border: 1px solid var(--warning);
+  text-align: left;
+  white-space: pre-line;
+  line-height: 1.5;
+}
+
+/* Admin: users */
+.admin-user-name {
+  font-weight: 700;
+}
+
+.admin-user-email {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.admin-users-table td {
+  vertical-align: top;
+}
+
+.admin-actions {
+  text-align: right;
+}
+
+.admin-actions button {
+  padding: 8px 14px;
+  font-size: 0.85rem;
+}
+
+.suspend-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--danger);
+  list-style: none;
+}
+
+.suspend-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.suspend-details form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  width: 280px;
+  max-width: 70vw;
+  text-align: left;
+  white-space: normal;
+}
+
+.suspend-details label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.suspend-details textarea {
+  width: 100%;
+  font-family: inherit;
+  font-size: 0.85rem;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  resize: vertical;
 }
 
 /* Modal */

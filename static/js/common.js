@@ -65,6 +65,12 @@ async function apiCall(url, options) {
     window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     return new Promise(() => {}); // navigating away; nothing should act on this
   }
+  // 402 = the account was suspended for non-payment while this page was
+  // open. Reloading lets the server show the full suspension notice.
+  if (res.status === 402) {
+    window.location.reload();
+    return new Promise(() => {});
+  }
 
   // A non-JSON body (an HTML error page from a proxy timeout, a cold
   // start, a 502, etc.) would otherwise surface as a raw, confusing

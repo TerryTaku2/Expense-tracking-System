@@ -3,9 +3,11 @@ import io
 import json
 import os
 import secrets
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from functools import wraps
 
-from flask import (Flask, Response, jsonify, redirect, render_template,
+import click
+from flask import (Flask, Response, abort, jsonify, redirect, render_template,
                     request, send_from_directory, url_for)
 from flask_compress import Compress
 from flask_login import (LoginManager, UserMixin, current_user, login_required,
@@ -22,6 +24,13 @@ Compress(app)
 ALLOWED_RECEIPT_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp", "pdf"}
 _DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_hex(16))
 MAX_RECEIPT_BYTES = 8 * 1024 * 1024
+DEFAULT_SUSPENSION_MESSAGE = (
+    "Your account has been suspended pending subscription payment. "
+    "Please contact us to restore access."
+)
+# Only write last_active_at when the stored value is at least this old,
+# so every API call on a busy page isn't also a database write.
+LAST_ACTIVE_WRITE_INTERVAL = timedelta(minutes=2)
 
 # Runs on import so the tables exist under a real WSGI server too, not just
 # when this file is executed directly with `python app.py`.
@@ -62,6 +71,10 @@ class User(UserMixin):
         self.id = row["id"]
         self.email = row["email"]
         self.business_name = row["business_name"]
+        self.is_super_admin = bool(row["is_super_admin"])
+        self.suspended = bool(row["suspended"])
+        self.suspension_message = row["suspension_message"]
+        self.last_active_at = row["last_active_at"]
 
     def get_id(self):
         return str(self.id)
@@ -86,6 +99,54 @@ def block_cross_origin_writes():
         origin = request.headers.get("Origin")
         if origin and origin.rstrip("/") != request.host_url.rstrip("/"):
             return jsonify({"error": "cross-origin request blocked"}), 403
+
+
+def super_admin_required(f):
+    """Developer-only gate for the hidden /admin/users panel. 404s (not
+    403s) for everyone else so the panel's existence isn't advertised.
+    is_super_admin is only ever set by the grant-super-admin CLI command."""
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if not current_user.is_authenticated or not current_user.is_super_admin:
+            abort(404)
+        return f(*args, **kwargs)
+    return wrapper
+
+
+@app.before_request
+def record_last_active():
+    if not current_user.is_authenticated or request.endpoint in (None, "static", "service_worker"):
+        return
+    last = current_user.last_active_at
+    try:
+        stale = last is None or datetime.now() - datetime.fromisoformat(last) >= LAST_ACTIVE_WRITE_INTERVAL
+    except ValueError:
+        stale = True
+    if stale:
+        database.touch_last_active(current_user.id)
+
+
+# Endpoints a suspended account can still reach: static assets, the service
+# worker, and login/logout -- a suspended user still needs to be *able* to
+# sign in (so they land on the informative notice below rather than a bare
+# login error) and to sign out again.
+_SUSPENSION_EXEMPT_ENDPOINTS = {None, "static", "service_worker", "login_page", "signup_page", "logout"}
+
+
+@app.before_request
+def enforce_account_suspension():
+    """Per-account kill switch for non-payment: while a user's `suspended`
+    flag is set (from the hidden /admin/users panel), every request they
+    make is intercepted and shown the suspension notice instead of their
+    data. Super admins can never be suspended."""
+    if request.endpoint in _SUSPENSION_EXEMPT_ENDPOINTS:
+        return
+    if not current_user.is_authenticated or current_user.is_super_admin or not current_user.suspended:
+        return
+    message = current_user.suspension_message or DEFAULT_SUSPENSION_MESSAGE
+    if request.path.startswith("/api/") or request.path.startswith("/receipts/"):
+        return jsonify({"error": message, "suspended": True}), 402
+    return render_template("suspended.html", message=message), 402
 
 
 @app.teardown_appcontext
@@ -188,6 +249,73 @@ def budgets_page():
 @login_required
 def insights_page():
     return render_template("insights.html", active_page="insights")
+
+
+# ---------- Admin: users & suspension ----------
+# Not linked for anyone except super admins; see super_admin_required.
+
+@app.route("/admin/users")
+@login_required
+@super_admin_required
+def admin_users():
+    users = database.list_users()
+    return render_template(
+        "admin_users.html",
+        active_page="admin",
+        users=users,
+        now=datetime.now(),
+        default_message=DEFAULT_SUSPENSION_MESSAGE,
+        suspended_count=sum(1 for u in users if u["suspended"]),
+    )
+
+
+@app.route("/admin/users/<int:user_id>/suspend", methods=["POST"])
+@login_required
+@super_admin_required
+def admin_suspend_user(user_id):
+    message = (request.form.get("message") or "").strip() or DEFAULT_SUSPENSION_MESSAGE
+    database.set_user_suspended(user_id, True, message[:1000])
+    return redirect(url_for("admin_users"))
+
+
+@app.route("/admin/users/<int:user_id>/unsuspend", methods=["POST"])
+@login_required
+@super_admin_required
+def admin_unsuspend_user(user_id):
+    database.set_user_suspended(user_id, False)
+    return redirect(url_for("admin_users"))
+
+
+@app.template_filter("time_ago")
+def time_ago(value, now=None):
+    if not value:
+        return "Never"
+    try:
+        then = datetime.fromisoformat(value)
+    except ValueError:
+        return value
+    seconds = int(((now or datetime.now()) - then).total_seconds())
+    if seconds < 60:
+        return "Just now"
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            n = seconds // size
+            return f"{n} {unit}{'s' if n != 1 else ''} ago"
+    return value
+
+
+@app.cli.command("grant-super-admin")
+@click.argument("email")
+@click.option("--revoke", is_flag=True, help="Remove super admin instead of granting it.")
+def grant_super_admin(email, revoke):
+    """Give (or with --revoke, take away) access to /admin/users. The only
+    way is_super_admin is ever set -- deliberately not exposed in the app."""
+    with app.app_context():
+        if database.set_super_admin(email, not revoke):
+            click.echo(f"{'Revoked' if revoke else 'Granted'} super admin for {email}.")
+        else:
+            click.echo(f"No account found for {email}.", err=True)
+            raise SystemExit(1)
 
 
 # ---------- API: categories ----------
