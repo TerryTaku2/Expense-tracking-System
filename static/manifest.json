@@ -1,6 +1,6 @@
 {
-  "name": "Expense Tracker",
-  "short_name": "Expenses",
+  "name": "T-Tech Connect",
+  "short_name": "T-Tech Connect",
   "description": "Track your daily starting balance and expenses.",
   "start_url": "/",
   "scope": "/",
