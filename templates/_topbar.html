@@ -12,6 +12,7 @@
       <a href="/" class="{{ 'active' if active_page == 'today' else '' }}">Today</a>
       <a href="/history" class="{{ 'active' if active_page == 'history' else '' }}">History</a>
       <a href="/transactions" class="{{ 'active' if active_page == 'transactions' else '' }}">Transactions</a>
+      <a href="/projects" class="{{ 'active' if active_page == 'projects' else '' }}">Projects</a>
       <a href="/budgets" class="{{ 'active' if active_page == 'budgets' else '' }}">Budgets</a>
       <a href="/insights" class="{{ 'active' if active_page == 'insights' else '' }}">Insights</a>
       {% if current_user.is_super_admin %}

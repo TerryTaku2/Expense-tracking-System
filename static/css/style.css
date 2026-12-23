@@ -1299,6 +1299,84 @@ svg.icon {
   opacity: 0.6;
 }
 
+/* Projects */
+.project-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+}
+
+.project-total {
+  flex: 1 1 90px;
+}
+
+.projects-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+
+.project-row {
+  min-width: 0;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.project-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.project-heading h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+}
+
+.project-delete {
+  color: var(--danger);
+}
+
+.project-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.project-metrics div {
+  min-width: 0;
+}
+
+.project-metrics span,
+.project-metrics strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.project-metrics span,
+.project-entry-count,
+.project-note {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.project-metrics strong {
+  margin-top: 4px;
+  font-size: 0.88rem;
+}
+
+.project-entry-count {
+  margin-top: 12px;
+}
+
+.project-note {
+  margin: 16px 0 0;
+}
+
 /* Auth pages */
 .auth-page {
   min-height: 100vh;

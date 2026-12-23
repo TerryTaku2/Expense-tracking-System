@@ -161,6 +161,18 @@ def init_db():
         """,
     )
 
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS projects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            name TEXT NOT NULL COLLATE NOCASE,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE(user_id, name)
+        )
+        """
+    )
+
     _fix_stale_day_foreign_key(
         conn, "expenses",
         """
@@ -178,6 +190,7 @@ def init_db():
     )
     _ensure_column(conn, "expenses", "receipt_filename", "receipt_filename TEXT")
     _ensure_column(conn, "expenses", "deleted_at", "deleted_at TEXT")
+    _ensure_column(conn, "expenses", "project_id", "project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL")
 
     _fix_stale_day_foreign_key(
         conn, "income",
@@ -191,6 +204,7 @@ def init_db():
         )
         """,
     )
+    _ensure_column(conn, "income", "project_id", "project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL")
 
     _quarantine_orphaned_rows(conn, "expenses")
     _quarantine_orphaned_rows(conn, "income")
@@ -341,6 +355,65 @@ def get_previous_day(user_id, before_date):
     return item
 
 
+# ---------- Projects ----------
+
+def get_project(user_id, project_id):
+    row = get_connection().execute(
+        "SELECT * FROM projects WHERE id = ? AND user_id = ?", (project_id, user_id)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def get_projects(user_id):
+    rows = get_connection().execute(
+        """
+        SELECT p.id, p.name, p.created_at,
+               COALESCE((SELECT SUM(i.amount) FROM income i
+                         JOIN days d ON d.id = i.day_id
+                         WHERE i.project_id = p.id AND d.user_id = ?), 0) AS sales,
+               COALESCE((SELECT SUM(e.amount) FROM expenses e
+                         JOIN days d ON d.id = e.day_id
+                         WHERE e.project_id = p.id AND d.user_id = ? AND e.deleted_at IS NULL), 0) AS expenses,
+               (SELECT COUNT(*) FROM income i
+                JOIN days d ON d.id = i.day_id
+                WHERE i.project_id = p.id AND d.user_id = ?) +
+               (SELECT COUNT(*) FROM expenses e
+                JOIN days d ON d.id = e.day_id
+                WHERE e.project_id = p.id AND d.user_id = ? AND e.deleted_at IS NULL) AS entry_count
+        FROM projects p
+        WHERE p.user_id = ?
+        ORDER BY p.name COLLATE NOCASE
+        """,
+        (user_id, user_id, user_id, user_id, user_id),
+    ).fetchall()
+    projects = [dict(row) for row in rows]
+    for project in projects:
+        project["profit"] = project["sales"] - project["expenses"]
+    return projects
+
+
+def create_project(user_id, name):
+    conn = get_connection()
+    try:
+        cur = conn.execute("INSERT INTO projects (user_id, name) VALUES (?, ?)", (user_id, name))
+    except sqlite3.IntegrityError:
+        duplicate = conn.execute(
+            "SELECT 1 FROM projects WHERE user_id = ? AND name = ?", (user_id, name)
+        ).fetchone()
+        if duplicate is None:
+            raise
+        return None
+    conn.commit()
+    return cur.lastrowid
+
+
+def delete_project(user_id, project_id):
+    conn = get_connection()
+    cur = conn.execute("DELETE FROM projects WHERE id = ? AND user_id = ?", (project_id, user_id))
+    conn.commit()
+    return cur.rowcount > 0
+
+
 # ---------- Expenses ----------
 # day_id-based helpers below are only ever called with a day_id that the
 # caller already obtained from a user-scoped get_day(user_id, ...), so
@@ -349,17 +422,22 @@ def get_previous_day(user_id, before_date):
 
 def get_expenses(day_id):
     rows = get_connection().execute(
-        "SELECT * FROM expenses WHERE day_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, id DESC",
+        """
+        SELECT e.*, p.name AS project_name FROM expenses e
+        LEFT JOIN projects p ON p.id = e.project_id
+        WHERE e.day_id = ? AND e.deleted_at IS NULL
+        ORDER BY e.created_at DESC, e.id DESC
+        """,
         (day_id,),
     ).fetchall()
     return [dict(r) for r in rows]
 
 
-def add_expense(day_id, description, category, amount):
+def add_expense(day_id, description, category, amount, project_id=None):
     conn = get_connection()
     cur = conn.execute(
-        "INSERT INTO expenses (day_id, description, category, amount) VALUES (?, ?, ?, ?)",
-        (day_id, description, category, amount),
+        "INSERT INTO expenses (day_id, description, category, amount, project_id) VALUES (?, ?, ?, ?, ?)",
+        (day_id, description, category, amount, project_id),
     )
     conn.commit()
     return cur.lastrowid
@@ -377,14 +455,14 @@ def get_expense(user_id, expense_id):
     return dict(row) if row else None
 
 
-def update_expense(user_id, expense_id, description, category, amount):
+def update_expense(user_id, expense_id, description, category, amount, project_id=None):
     conn = get_connection()
     conn.execute(
         """
-        UPDATE expenses SET description = ?, category = ?, amount = ?
+        UPDATE expenses SET description = ?, category = ?, amount = ?, project_id = ?
         WHERE id = ? AND day_id IN (SELECT id FROM days WHERE user_id = ?)
         """,
-        (description, category, amount, expense_id, user_id),
+        (description, category, amount, project_id, expense_id, user_id),
     )
     conn.commit()
 
@@ -452,13 +530,15 @@ def get_used_categories(user_id):
 
 
 def get_all_expenses(user_id, q=None, category=None, date_from=None, date_to=None,
-                      min_amount=None, max_amount=None):
+                      min_amount=None, max_amount=None, project_id=None):
     sql = """
         SELECT e.id AS id, d.date AS date, e.category AS category,
                e.description AS description, e.amount AS amount, e.created_at AS created_at,
-               e.receipt_filename AS receipt_filename
+               e.receipt_filename AS receipt_filename, e.project_id AS project_id,
+               p.name AS project_name
         FROM expenses e
         JOIN days d ON d.id = e.day_id
+        LEFT JOIN projects p ON p.id = e.project_id
         WHERE e.deleted_at IS NULL AND d.user_id = ?
     """
     params = [user_id]
@@ -481,6 +561,9 @@ def get_all_expenses(user_id, q=None, category=None, date_from=None, date_to=Non
     if max_amount is not None:
         sql += " AND e.amount <= ?"
         params.append(max_amount)
+    if project_id is not None:
+        sql += " AND e.project_id = ?"
+        params.append(project_id)
     sql += " ORDER BY d.date DESC, e.created_at DESC, e.id DESC"
 
     rows = get_connection().execute(sql, params).fetchall()
@@ -491,17 +574,22 @@ def get_all_expenses(user_id, q=None, category=None, date_from=None, date_to=Non
 
 def get_income(day_id):
     rows = get_connection().execute(
-        "SELECT * FROM income WHERE day_id = ? ORDER BY created_at DESC, id DESC",
+        """
+        SELECT i.*, p.name AS project_name FROM income i
+        LEFT JOIN projects p ON p.id = i.project_id
+        WHERE i.day_id = ?
+        ORDER BY i.created_at DESC, i.id DESC
+        """,
         (day_id,),
     ).fetchall()
     return [dict(r) for r in rows]
 
 
-def add_income(day_id, description, amount):
+def add_income(day_id, description, amount, project_id=None):
     conn = get_connection()
     conn.execute(
-        "INSERT INTO income (day_id, description, amount) VALUES (?, ?, ?)",
-        (day_id, description, amount),
+        "INSERT INTO income (day_id, description, amount, project_id) VALUES (?, ?, ?, ?)",
+        (day_id, description, amount, project_id),
     )
     conn.commit()
 
@@ -747,6 +835,7 @@ def apply_due_recurring(user_id, target_date):
 
 def export_backup(user_id):
     conn = get_connection()
+    projects = [dict(r) for r in conn.execute("SELECT * FROM projects WHERE user_id = ?", (user_id,)).fetchall()]
     days = [dict(r) for r in conn.execute("SELECT * FROM days WHERE user_id = ?", (user_id,)).fetchall()]
     day_ids = [d["id"] for d in days]
     placeholders = ",".join("?" * len(day_ids)) if day_ids else "NULL"
@@ -760,7 +849,8 @@ def export_backup(user_id):
     )
     budgets = [dict(r) for r in conn.execute("SELECT * FROM budgets WHERE user_id = ?", (user_id,)).fetchall()]
     recurring = [dict(r) for r in conn.execute("SELECT * FROM recurring WHERE user_id = ?", (user_id,)).fetchall()]
-    return {"days": days, "expenses": expenses, "income": income, "budgets": budgets, "recurring": recurring}
+    return {"projects": projects, "days": days, "expenses": expenses, "income": income,
+            "budgets": budgets, "recurring": recurring}
 
 
 def import_backup(user_id, data):
@@ -774,6 +864,15 @@ def import_backup(user_id, data):
     conn.execute("DELETE FROM budgets WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM recurring WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM days WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM projects WHERE user_id = ?", (user_id,))
+
+    project_id_map = {}
+    for project in data.get("projects", []):
+        cur = conn.execute(
+            "INSERT INTO projects (user_id, name) VALUES (?, ?)",
+            (user_id, project["name"]),
+        )
+        project_id_map[project["id"]] = cur.lastrowid
 
     day_id_map = {}
     for d in data.get("days", []):
@@ -789,19 +888,22 @@ def import_backup(user_id, data):
             continue
         conn.execute(
             """
-            INSERT INTO expenses (day_id, description, category, amount, created_at, receipt_filename, deleted_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO expenses
+                (day_id, description, category, amount, created_at, receipt_filename, deleted_at, project_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (new_day_id, e["description"], e["category"], e["amount"],
-             e.get("created_at"), e.get("receipt_filename"), e.get("deleted_at")),
+             e.get("created_at"), e.get("receipt_filename"), e.get("deleted_at"),
+             project_id_map.get(e.get("project_id"))),
         )
     for i in data.get("income", []):
         new_day_id = day_id_map.get(i["day_id"])
         if new_day_id is None:
             continue
         conn.execute(
-            "INSERT INTO income (day_id, description, amount, created_at) VALUES (?, ?, ?, ?)",
-            (new_day_id, i["description"], i["amount"], i.get("created_at")),
+            "INSERT INTO income (day_id, description, amount, created_at, project_id) VALUES (?, ?, ?, ?, ?)",
+            (new_day_id, i["description"], i["amount"], i.get("created_at"),
+             project_id_map.get(i.get("project_id"))),
         )
     for b in data.get("budgets", []):
         conn.execute(

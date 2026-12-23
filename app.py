@@ -239,6 +239,12 @@ def transactions_page():
     return render_template("transactions.html", active_page="transactions")
 
 
+@app.route("/projects")
+@login_required
+def projects_page():
+    return render_template("projects.html", active_page="projects")
+
+
 @app.route("/budgets")
 @login_required
 def budgets_page():
@@ -326,6 +332,51 @@ def get_categories():
     return jsonify(database.get_used_categories(current_user.id))
 
 
+# ---------- API: projects ----------
+
+def _validate_project_id(value):
+    if value is None or value == "":
+        return None, None
+    try:
+        project_id = int(value)
+    except (TypeError, ValueError):
+        return None, "project_id must be a valid project"
+    if str(project_id) != str(value).strip():
+        return None, "project_id must be a valid project"
+    if project_id <= 0 or database.get_project(current_user.id, project_id) is None:
+        return None, "project not found"
+    return project_id, None
+
+
+@app.route("/api/projects")
+@login_required
+def get_projects():
+    return jsonify(database.get_projects(current_user.id))
+
+
+@app.route("/api/projects", methods=["POST"])
+@login_required
+def add_project():
+    data = request.get_json(force=True)
+    name = (data.get("name") or "").strip()
+    if not name:
+        return jsonify({"error": "project name is required"}), 400
+    if len(name) > 80:
+        return jsonify({"error": "project name must be 80 characters or fewer"}), 400
+    project_id = database.create_project(current_user.id, name)
+    if project_id is None:
+        return jsonify({"error": "a project with that name already exists"}), 409
+    return jsonify(database.get_projects(current_user.id)), 201
+
+
+@app.route("/api/projects/<int:project_id>", methods=["DELETE"])
+@login_required
+def remove_project(project_id):
+    if not database.delete_project(current_user.id, project_id):
+        return jsonify({"error": "project not found"}), 404
+    return jsonify(database.get_projects(current_user.id))
+
+
 # ---------- API: day ----------
 
 def _day_response(day_date):
@@ -385,9 +436,12 @@ def add_expense():
     description = (data.get("description") or "").strip()
     category = (data.get("category") or "").strip() or "Other"
     amount = data.get("amount")
+    project_id, project_error = _validate_project_id(data.get("project_id"))
 
     if not day_date:
         return jsonify({"error": "date is required"}), 400
+    if project_error:
+        return jsonify({"error": project_error}), 400
     if not description:
         description = category
     try:
@@ -402,7 +456,7 @@ def add_expense():
     if day is None:
         return jsonify({"error": "set a starting balance for this day first"}), 400
 
-    new_id = database.add_expense(day["id"], description, category, amount)
+    new_id = database.add_expense(day["id"], description, category, amount, project_id)
     response = _day_response(day_date)
     payload = response.get_json()
     payload["new_expense_id"] = new_id
@@ -420,7 +474,10 @@ def edit_expense(expense_id):
     description = (data.get("description") or "").strip()
     category = (data.get("category") or "").strip() or "Other"
     amount = data.get("amount")
+    project_id, project_error = _validate_project_id(data.get("project_id", existing.get("project_id")))
 
+    if project_error:
+        return jsonify({"error": project_error}), 400
     if not description:
         description = category
     try:
@@ -431,7 +488,7 @@ def edit_expense(expense_id):
         return jsonify({"error": "amount must be greater than zero"}), 400
     category = category[:40]
 
-    database.update_expense(current_user.id, expense_id, description, category, amount)
+    database.update_expense(current_user.id, expense_id, description, category, amount, project_id)
     return _day_response(existing["date"])
 
 
@@ -501,9 +558,12 @@ def add_income():
     day_date = data.get("date")
     description = (data.get("description") or "").strip() or "Income"
     amount = data.get("amount")
+    project_id, project_error = _validate_project_id(data.get("project_id"))
 
     if not day_date:
         return jsonify({"error": "date is required"}), 400
+    if project_error:
+        return jsonify({"error": project_error}), 400
     try:
         amount = float(amount)
     except (TypeError, ValueError):
@@ -515,7 +575,7 @@ def add_income():
     if day is None:
         return jsonify({"error": "set a starting balance for this day first"}), 400
 
-    database.add_income(day["id"], description, amount)
+    database.add_income(day["id"], description, amount, project_id)
     return _day_response(day_date)
 
 
@@ -545,16 +605,20 @@ def get_transactions():
     date_to = request.args.get("date_to") or None
     min_amount = request.args.get("min_amount")
     max_amount = request.args.get("max_amount")
+    requested_project_id = request.args.get("project_id")
 
     try:
         min_amount = float(min_amount) if min_amount else None
         max_amount = float(max_amount) if max_amount else None
     except ValueError:
         return jsonify({"error": "min_amount/max_amount must be numbers"}), 400
+    project_id, project_error = _validate_project_id(requested_project_id)
+    if project_error:
+        return jsonify({"error": project_error}), 400
 
     return jsonify(database.get_all_expenses(
         current_user.id, q=q, category=category, date_from=date_from, date_to=date_to,
-        min_amount=min_amount, max_amount=max_amount,
+        min_amount=min_amount, max_amount=max_amount, project_id=project_id,
     ))
 
 
@@ -564,9 +628,9 @@ def export_csv():
     rows = database.get_all_expenses(current_user.id)
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["Date", "Category", "Description", "Amount"])
+    writer.writerow(["Date", "Project", "Category", "Description", "Amount"])
     for r in rows:
-        writer.writerow([r["date"], r["category"], r["description"], r["amount"]])
+        writer.writerow([r["date"], r["project_name"] or "", r["category"], r["description"], r["amount"]])
 
     return Response(
         buffer.getvalue(),

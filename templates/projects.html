@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Projects - Expense Tracker</title>
+  {% include "_pwa_head.html" %}
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  {% include "_icons.html" %}
+  {% include "_topbar.html" %}
+
+  <main>
+    <div class="date-row">
+      <h1 class="page-heading">Projects</h1>
+    </div>
+
+    <div id="error-banner" class="error-banner"></div>
+
+    <div class="grid-top">
+      <div class="card fade-in">
+        <div class="section-title">Add a project</div>
+        <form id="project-form" class="inline-form">
+          <div class="field">
+            <label for="project-name">Project name</label>
+            <input type="text" id="project-name" maxlength="80" placeholder="e.g. Garden renovation" required />
+          </div>
+          <button type="submit" class="primary">Add project</button>
+        </form>
+      </div>
+
+      <div class="card fade-in">
+        <div class="section-title">All project totals</div>
+        <div class="project-totals">
+          <div class="project-total">
+            <div class="stat-value" id="projects-sales">$0.00</div>
+            <div class="stat-label">Sales</div>
+          </div>
+          <div class="project-total">
+            <div class="stat-value" id="projects-expenses">$0.00</div>
+            <div class="stat-label">Expenses</div>
+          </div>
+          <div class="project-total">
+            <div class="stat-value" id="projects-profit">$0.00</div>
+            <div class="stat-label">Profit</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card fade-in">
+      <div class="section-title">Your projects</div>
+      <div id="projects-list" class="projects-list"></div>
+      <div class="empty-state" id="projects-empty" style="display:none;">
+        <div>No projects yet. Add one above, then select it when logging daily sales or expenses.</div>
+      </div>
+      <p class="project-note">Sales and expenses without a project stay in your regular tracker and are not included in project profit. Removing a project keeps its transaction history but unassigns those entries.</p>
+    </div>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/projects.js') }}"></script>
+</body>
+</html>

@@ -35,6 +35,9 @@
         </div>
         <input type="text" id="filter-category" list="category-suggestions" placeholder="Category" />
         <datalist id="category-suggestions"></datalist>
+        <select id="filter-project">
+          <option value="">All projects</option>
+        </select>
       </div>
       <div class="filter-row">
         <div class="field">
@@ -63,6 +66,7 @@
           <thead>
             <tr>
               <th>Date</th>
+              <th>Project</th>
               <th>Category</th>
               <th>Description</th>
               <th class="txn-amount-col">Amount</th>
@@ -96,6 +100,12 @@
               <label for="edit-category">Category</label>
               <input type="text" id="edit-category" list="category-suggestions" maxlength="40" autocomplete="off" />
             </div>
+          </div>
+          <div class="field">
+            <label for="edit-project">Project</label>
+            <select id="edit-project">
+              <option value="">No project</option>
+            </select>
           </div>
           <div class="field-row">
             <button type="button" class="secondary" id="edit-cancel-btn" style="flex:1;">Cancel</button>

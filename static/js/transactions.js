@@ -4,6 +4,7 @@ const errorBanner = document.getElementById("error-banner");
 
 const filterQ = document.getElementById("filter-q");
 const filterCategory = document.getElementById("filter-category");
+const filterProject = document.getElementById("filter-project");
 const filterDateFrom = document.getElementById("filter-date-from");
 const filterDateTo = document.getElementById("filter-date-to");
 const filterMin = document.getElementById("filter-min");
@@ -16,6 +17,7 @@ const editExpenseId = document.getElementById("edit-expense-id");
 const editDesc = document.getElementById("edit-desc");
 const editAmount = document.getElementById("edit-amount");
 const editCategory = document.getElementById("edit-category");
+const editProject = document.getElementById("edit-project");
 const editCancelBtn = document.getElementById("edit-cancel-btn");
 
 const restoreBtn = document.getElementById("restore-btn");
@@ -47,10 +49,24 @@ async function loadCategoriesForFilter() {
   }
 }
 
+async function loadProjectsForSelects() {
+  try {
+    const projects = await apiCall("/api/projects");
+    const options = (defaultLabel) => `<option value="">${defaultLabel}</option>${projects
+      .map((project) => `<option value="${project.id}">${escapeHtml(project.name)}</option>`)
+      .join("")}`;
+    filterProject.innerHTML = options("All projects");
+    editProject.innerHTML = options("No project");
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
 function buildQuery() {
   const params = new URLSearchParams();
   if (filterQ.value.trim()) params.set("q", filterQ.value.trim());
   if (filterCategory.value.trim()) params.set("category", filterCategory.value.trim());
+  if (filterProject.value) params.set("project_id", filterProject.value);
   if (filterDateFrom.value) params.set("date_from", filterDateFrom.value);
   if (filterDateTo.value) params.set("date_to", filterDateTo.value);
   if (filterMin.value) params.set("min_amount", filterMin.value);
@@ -86,6 +102,7 @@ async function loadTransactions() {
       return `
         <tr data-id="${t.id}">
           <td>${formatDate(t.date)}</td>
+          <td>${escapeHtml(t.project_name || "—")}</td>
           <td><span class="category-pill" style="background:${color}22; color:${color};">
             ${categoryDot(t.category, "small")}${escapeHtml(t.category)}
           </span></td>
@@ -103,7 +120,7 @@ async function loadTransactions() {
     .join("");
 }
 
-[filterCategory, filterDateFrom, filterDateTo, filterMin, filterMax].forEach((el) => {
+[filterCategory, filterProject, filterDateFrom, filterDateTo, filterMin, filterMax].forEach((el) => {
   el.addEventListener("change", loadTransactions);
 });
 filterQ.addEventListener("input", () => {
@@ -113,6 +130,7 @@ filterQ.addEventListener("input", () => {
 filterClearBtn.addEventListener("click", () => {
   filterQ.value = "";
   filterCategory.value = "";
+  filterProject.value = "";
   filterDateFrom.value = "";
   filterDateTo.value = "";
   filterMin.value = "";
@@ -127,6 +145,7 @@ function openEditModal(expenseId) {
   editDesc.value = expense.description;
   editAmount.value = expense.amount;
   editCategory.value = expense.category;
+  editProject.value = expense.project_id || "";
   editModalBackdrop.style.display = "flex";
 }
 
@@ -149,6 +168,7 @@ editForm.addEventListener("submit", async (e) => {
         description: editDesc.value,
         amount: editAmount.value,
         category: editCategory.value,
+        project_id: editProject.value || null,
       }),
     });
     closeEditModal();
@@ -195,7 +215,7 @@ restoreFileInput.addEventListener("change", async () => {
   const file = restoreFileInput.files[0];
   if (!file) return;
   const confirmed = confirm(
-    "This will REPLACE all current data (days, expenses, income, budgets, recurring items) with the contents of this backup file. This cannot be undone. Continue?"
+    "This will REPLACE all current data (projects, days, expenses, income, budgets, recurring items) with the contents of this backup file. This cannot be undone. Continue?"
   );
   if (!confirmed) {
     restoreFileInput.value = "";
@@ -216,4 +236,5 @@ restoreFileInput.addEventListener("change", async () => {
 });
 
 loadCategoriesForFilter();
+loadProjectsForSelects();
 loadTransactions();

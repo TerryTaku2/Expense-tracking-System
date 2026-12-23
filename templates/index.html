@@ -93,7 +93,7 @@
         <div class="card fade-in">
           <div class="setup-options" id="entry-type-options">
             <button type="button" class="setup-option active" data-type="expense"><svg class="icon"><use href="#icon-expense"/></svg> Expense</button>
-            <button type="button" class="setup-option" data-type="income"><svg class="icon"><use href="#icon-income"/></svg> Income</button>
+            <button type="button" class="setup-option" data-type="income"><svg class="icon"><use href="#icon-income"/></svg> Sale / income</button>
           </div>
 
           <form id="expense-form" class="inline-form">
@@ -111,6 +111,12 @@
                 <input type="text" id="expense-category" list="category-suggestions" placeholder="e.g. Food" maxlength="40" autocomplete="off" />
                 <datalist id="category-suggestions"></datalist>
               </div>
+            </div>
+            <div class="field">
+              <label for="expense-project">Project</label>
+              <select id="expense-project">
+                <option value="">No project</option>
+              </select>
             </div>
             <div class="field" id="expense-receipt-field">
               <label for="expense-receipt">Receipt <span class="optional-tag">(optional)</span></label>
@@ -154,6 +160,12 @@
                 <label for="edit-category">Category</label>
                 <input type="text" id="edit-category" list="category-suggestions" maxlength="40" autocomplete="off" />
               </div>
+            </div>
+            <div class="field">
+              <label for="edit-project">Project</label>
+              <select id="edit-project">
+                <option value="">No project</option>
+              </select>
             </div>
             <div class="field-row">
               <button type="button" class="secondary" id="edit-cancel-btn" style="flex:1;">Cancel</button>

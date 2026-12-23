@@ -9,6 +9,7 @@ const expenseForm = document.getElementById("expense-form");
 const expenseDesc = document.getElementById("expense-desc");
 const expenseAmount = document.getElementById("expense-amount");
 const expenseCategory = document.getElementById("expense-category");
+const expenseProject = document.getElementById("expense-project");
 const expenseList = document.getElementById("expense-list");
 const emptyState = document.getElementById("empty-state");
 const errorBanner = document.getElementById("error-banner");
@@ -35,6 +36,7 @@ const editExpenseId = document.getElementById("edit-expense-id");
 const editDesc = document.getElementById("edit-desc");
 const editAmount = document.getElementById("edit-amount");
 const editCategory = document.getElementById("edit-category");
+const editProject = document.getElementById("edit-project");
 const editCancelBtn = document.getElementById("edit-cancel-btn");
 
 let entryType = "expense";
@@ -98,6 +100,20 @@ async function loadCategories() {
     datalist.innerHTML = categories.map((c) => `<option value="${c}"></option>`).join("");
   } catch (err) {
     console.error("Failed to load category suggestions:", err);
+  }
+}
+
+async function loadProjects() {
+  try {
+    const projects = await apiCall("/api/projects");
+    const options = `<option value="">No project</option>${projects
+      .map((project) => `<option value="${project.id}">${escapeHtml(project.name)}</option>`)
+      .join("")}`;
+    [expenseProject, editProject].forEach((select) => {
+      select.innerHTML = options;
+    });
+  } catch (err) {
+    showError(err.message);
   }
 }
 
@@ -282,12 +298,13 @@ function renderActivity(expenses, income) {
       const delay = `style="animation-delay:${Math.min(i, 8) * 30}ms"`;
 
       if (item.activityType === "income") {
+        const incomeLabel = item.project_name ? `Sale · ${escapeHtml(item.project_name)}` : "Income";
         return `
           <li class="expense-item" ${delay}>
             <span class="category-dot" style="background:var(--success)"><svg class="icon"><use href="#icon-income"/></svg></span>
             <div class="expense-info">
               <div class="expense-desc">${escapeHtml(item.description)}</div>
-              <div class="expense-meta">Income · ${time}</div>
+              <div class="expense-meta">${incomeLabel} · ${time}</div>
             </div>
             <div class="expense-amount income">+${formatMoney(item.amount)}</div>
             <div class="row-actions">
@@ -305,7 +322,7 @@ function renderActivity(expenses, income) {
           ${categoryDot(item.category)}
           <div class="expense-info">
             <div class="expense-desc">${escapeHtml(item.description)}</div>
-            <div class="expense-meta">${escapeHtml(item.category)} · ${time}</div>
+            <div class="expense-meta">${escapeHtml(item.category)}${item.project_name ? ` · ${escapeHtml(item.project_name)}` : ""} · ${time}</div>
           </div>
           ${receiptLink}
           <div class="expense-amount">-${formatMoney(item.amount)}</div>
@@ -390,7 +407,7 @@ entryTypeOptions.addEventListener("click", (e) => {
   const isExpense = entryType === "expense";
   expenseCategoryField.style.display = isExpense ? "flex" : "none";
   expenseReceiptField.style.display = isExpense ? "flex" : "none";
-  entrySubmitBtn.textContent = isExpense ? "Add expense" : "Add income";
+  entrySubmitBtn.textContent = isExpense ? "Add expense" : "Add sale / income";
 });
 
 expenseForm.addEventListener("submit", async (e) => {
@@ -404,6 +421,7 @@ expenseForm.addEventListener("submit", async (e) => {
           date: currentDate(),
           description: expenseDesc.value,
           amount: expenseAmount.value,
+          project_id: expenseProject.value || null,
         }),
       });
     } else {
@@ -415,6 +433,7 @@ expenseForm.addEventListener("submit", async (e) => {
           description: expenseDesc.value,
           amount: expenseAmount.value,
           category: expenseCategory.value,
+          project_id: expenseProject.value || null,
         }),
       });
 
@@ -454,6 +473,7 @@ function openEditModal(expenseId) {
   editDesc.value = expense.description;
   editAmount.value = expense.amount;
   editCategory.value = expense.category;
+  editProject.value = expense.project_id || "";
   editModalBackdrop.style.display = "flex";
 }
 
@@ -476,6 +496,7 @@ editForm.addEventListener("submit", async (e) => {
         description: editDesc.value,
         amount: editAmount.value,
         category: editCategory.value,
+        project_id: editProject.value || null,
       }),
     });
     closeEditModal();
@@ -525,6 +546,6 @@ expenseList.addEventListener("click", async (e) => {
 });
 
 (async function init() {
-  await loadCategories();
+  await Promise.all([loadCategories(), loadProjects()]);
   await loadDay(currentDate());
 })();

@@ -1,4 +1,4 @@
-const CACHE_NAME = "expense-tracker-v4";
+const CACHE_NAME = "expense-tracker-v5";
 // Only truly static, account-agnostic assets. Page navigations are
 // deliberately excluded: the topbar is server-rendered with the logged-in
 // user's email/business name baked into the HTML, so caching a page and
@@ -10,6 +10,7 @@ const APP_SHELL = [
   "/static/js/app.js",
   "/static/js/history.js",
   "/static/js/transactions.js",
+  "/static/js/projects.js",
   "/static/js/budgets.js",
   "/static/js/insights.js",
   "/static/manifest.json",
