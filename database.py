@@ -173,6 +173,36 @@ def init_db():
         """
     )
 
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS inventory_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            name TEXT NOT NULL COLLATE NOCASE,
+            unit TEXT NOT NULL,
+            on_hand REAL NOT NULL DEFAULT 0 CHECK(on_hand >= 0),
+            reorder_level REAL NOT NULL DEFAULT 0 CHECK(reorder_level >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            UNIQUE(project_id, name)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS inventory_movements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+            movement_type TEXT NOT NULL CHECK(movement_type IN ('restock', 'use')),
+            quantity REAL NOT NULL CHECK(quantity > 0),
+            balance_after REAL NOT NULL CHECK(balance_after >= 0),
+            date TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        )
+        """
+    )
+
     _fix_stale_day_foreign_key(
         conn, "expenses",
         """
@@ -375,6 +405,152 @@ def get_project(user_id, project_id):
         "SELECT * FROM projects WHERE id = ? AND user_id = ?", (project_id, user_id)
     ).fetchone()
     return dict(row) if row else None
+
+
+def get_inventory(user_id, project_id):
+    conn = get_connection()
+    items = [
+        dict(row) for row in conn.execute(
+            """
+            SELECT i.* FROM inventory_items i
+            JOIN projects p ON p.id = i.project_id
+            WHERE p.id = ? AND p.user_id = ?
+            ORDER BY i.name COLLATE NOCASE
+            """,
+            (project_id, user_id),
+        ).fetchall()
+    ]
+    for item in items:
+        item["low_stock"] = item["on_hand"] <= item["reorder_level"]
+    movements = [
+        dict(row) for row in conn.execute(
+            """
+            SELECT m.*, i.name AS item_name, i.unit AS item_unit
+            FROM inventory_movements m
+            JOIN inventory_items i ON i.id = m.item_id
+            JOIN projects p ON p.id = i.project_id
+            WHERE p.id = ? AND p.user_id = ?
+            ORDER BY m.date DESC, m.created_at DESC, m.id DESC
+            """,
+            (project_id, user_id),
+        ).fetchall()
+    ]
+    return {"items": items, "movements": movements}
+
+
+def create_inventory_item(user_id, project_id, name, unit, initial_quantity, reorder_level, notes):
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO inventory_items (project_id, name, unit, on_hand, reorder_level, notes)
+            SELECT id, ?, ?, ?, ?, ? FROM projects WHERE id = ? AND user_id = ?
+            """,
+            (name, unit, initial_quantity, reorder_level, notes, project_id, user_id),
+        )
+    except sqlite3.IntegrityError:
+        duplicate = conn.execute(
+            """
+            SELECT 1 FROM inventory_items i
+            JOIN projects p ON p.id = i.project_id
+            WHERE p.id = ? AND p.user_id = ? AND i.name = ?
+            """,
+            (project_id, user_id, name),
+        ).fetchone()
+        if duplicate is None:
+            raise
+        return None
+    if cur.rowcount == 0:
+        return None
+    item_id = cur.lastrowid
+    if initial_quantity > 0:
+        conn.execute(
+            """
+            INSERT INTO inventory_movements
+                (item_id, movement_type, quantity, balance_after, date, note)
+            VALUES (?, 'restock', ?, ?, date('now', 'localtime'), 'Opening stock')
+            """,
+            (item_id, initial_quantity, initial_quantity),
+        )
+    conn.commit()
+    return item_id
+
+
+def update_inventory_item(user_id, project_id, item_id, name, unit, reorder_level, notes):
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            """
+            UPDATE inventory_items
+            SET name = ?, unit = ?, reorder_level = ?, notes = ?
+            WHERE id = ? AND project_id IN (
+                SELECT id FROM projects WHERE id = ? AND user_id = ?
+            )
+            """,
+            (name, unit, reorder_level, notes, item_id, project_id, user_id),
+        )
+    except sqlite3.IntegrityError:
+        duplicate = conn.execute(
+            """
+            SELECT 1 FROM inventory_items
+            WHERE project_id = ? AND name = ? AND id != ?
+            """,
+            (project_id, name, item_id),
+        ).fetchone()
+        if duplicate is None:
+            raise
+        return False
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def delete_inventory_item(user_id, project_id, item_id):
+    conn = get_connection()
+    cur = conn.execute(
+        """
+        DELETE FROM inventory_items
+        WHERE id = ? AND project_id IN (
+            SELECT id FROM projects WHERE id = ? AND user_id = ?
+        )
+        """,
+        (item_id, project_id, user_id),
+    )
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def adjust_inventory(user_id, project_id, item_id, movement_type, quantity, movement_date, note):
+    conn = get_connection()
+    conn.execute("BEGIN IMMEDIATE")
+    row = conn.execute(
+        """
+        SELECT i.on_hand FROM inventory_items i
+        JOIN projects p ON p.id = i.project_id
+        WHERE i.id = ? AND p.id = ? AND p.user_id = ?
+        """,
+        (item_id, project_id, user_id),
+    ).fetchone()
+    if row is None:
+        conn.rollback()
+        return None, "not_found"
+
+    current = row["on_hand"]
+    new_balance = current + quantity if movement_type == "restock" else current - quantity
+    if new_balance < 0:
+        conn.rollback()
+        return None, "insufficient_stock"
+
+    conn.execute("UPDATE inventory_items SET on_hand = ? WHERE id = ?", (new_balance, item_id))
+    cur = conn.execute(
+        """
+        INSERT INTO inventory_movements
+            (item_id, movement_type, quantity, balance_after, date, note)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (item_id, movement_type, quantity, new_balance, movement_date, note),
+    )
+    conn.commit()
+    return cur.lastrowid, None
 
 
 def rename_project(user_id, project_id, name):
@@ -923,6 +1099,22 @@ def apply_due_recurring(user_id, target_date):
 def export_backup(user_id):
     conn = get_connection()
     projects = [dict(r) for r in conn.execute("SELECT * FROM projects WHERE user_id = ?", (user_id,)).fetchall()]
+    project_ids = [project["id"] for project in projects]
+    project_placeholders = ",".join("?" * len(project_ids)) if project_ids else "NULL"
+    inventory_items = (
+        [dict(r) for r in conn.execute(
+            f"SELECT * FROM inventory_items WHERE project_id IN ({project_placeholders})", project_ids
+        ).fetchall()]
+        if project_ids else []
+    )
+    item_ids = [item["id"] for item in inventory_items]
+    item_placeholders = ",".join("?" * len(item_ids)) if item_ids else "NULL"
+    inventory_movements = (
+        [dict(r) for r in conn.execute(
+            f"SELECT * FROM inventory_movements WHERE item_id IN ({item_placeholders})", item_ids
+        ).fetchall()]
+        if item_ids else []
+    )
     days = [dict(r) for r in conn.execute("SELECT * FROM days WHERE user_id = ?", (user_id,)).fetchall()]
     day_ids = [d["id"] for d in days]
     placeholders = ",".join("?" * len(day_ids)) if day_ids else "NULL"
@@ -936,8 +1128,16 @@ def export_backup(user_id):
     )
     budgets = [dict(r) for r in conn.execute("SELECT * FROM budgets WHERE user_id = ?", (user_id,)).fetchall()]
     recurring = [dict(r) for r in conn.execute("SELECT * FROM recurring WHERE user_id = ?", (user_id,)).fetchall()]
-    return {"projects": projects, "days": days, "expenses": expenses, "income": income,
-            "budgets": budgets, "recurring": recurring}
+    return {
+        "projects": projects,
+        "inventory_items": inventory_items,
+        "inventory_movements": inventory_movements,
+        "days": days,
+        "expenses": expenses,
+        "income": income,
+        "budgets": budgets,
+        "recurring": recurring,
+    }
 
 
 def import_backup(user_id, data):
@@ -960,6 +1160,35 @@ def import_backup(user_id, data):
             (user_id, project["name"]),
         )
         project_id_map[project["id"]] = cur.lastrowid
+
+    inventory_item_id_map = {}
+    for item in data.get("inventory_items", []):
+        new_project_id = project_id_map.get(item.get("project_id"))
+        if new_project_id is None:
+            continue
+        cur = conn.execute(
+            """
+            INSERT INTO inventory_items (project_id, name, unit, on_hand, reorder_level, notes)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (new_project_id, item["name"], item["unit"], item["on_hand"],
+             item["reorder_level"], item.get("notes", "")),
+        )
+        inventory_item_id_map[item["id"]] = cur.lastrowid
+
+    for movement in data.get("inventory_movements", []):
+        new_item_id = inventory_item_id_map.get(movement.get("item_id"))
+        if new_item_id is None:
+            continue
+        conn.execute(
+            """
+            INSERT INTO inventory_movements
+                (item_id, movement_type, quantity, balance_after, date, note)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (new_item_id, movement["movement_type"], movement["quantity"],
+             movement["balance_after"], movement["date"], movement.get("note", "")),
+        )
 
     day_id_map = {}
     for d in data.get("days", []):

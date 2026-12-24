@@ -84,7 +84,7 @@ projectForm.addEventListener("submit", async (event) => {
 projectsList.addEventListener("click", async (event) => {
   const deleteButton = event.target.closest(".project-delete");
   if (!deleteButton) return;
-  if (!confirm("Remove this project? Its sales and expenses will stay in your transaction history, but will no longer count toward a project total.")) {
+  if (!confirm("Remove this project? Its sales and expenses will stay in your transaction history, but its stock items and movement history will be deleted.")) {
     return;
   }
 

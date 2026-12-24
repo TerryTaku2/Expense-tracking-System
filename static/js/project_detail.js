@@ -12,8 +12,13 @@ const entryForm = document.getElementById("project-entry-form");
 const entryDate = document.getElementById("entry-date");
 const entryCategoryField = document.getElementById("entry-category-field");
 const entrySubmitButton = document.getElementById("entry-submit-btn");
+const inventoryItemsList = document.getElementById("inventory-items");
+const inventoryMovementsList = document.getElementById("inventory-movements");
+const inventoryModal = document.getElementById("inventory-modal-backdrop");
+const inventoryModalForm = document.getElementById("inventory-modal-form");
 
 let currentActivity = [];
+let currentInventoryItems = [];
 let entryType = "expense";
 
 function todayISO() {
@@ -45,6 +50,10 @@ function formatTime(createdAt) {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+function formatQuantity(quantity) {
+  return Number(quantity).toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
 async function loadProject() {
@@ -143,8 +152,200 @@ async function loadActivity() {
 }
 
 async function refreshProject() {
-  await Promise.all([loadProject(), loadActivity()]);
+  await Promise.all([loadProject(), loadActivity(), loadInventory()]);
 }
+
+function renderInventory(inventory) {
+  currentInventoryItems = inventory.items;
+  const lowStockCount = inventory.items.filter((item) => item.low_stock).length;
+  document.getElementById("inventory-item-count").textContent = inventory.items.length;
+  document.getElementById("inventory-low-count").textContent = lowStockCount;
+  document.getElementById("inventory-low-count").parentElement.classList.toggle("has-low-stock", lowStockCount > 0);
+  document.getElementById("inventory-empty").style.display = inventory.items.length ? "none" : "block";
+  inventoryItemsList.innerHTML = inventory.items
+    .map((item) => `
+      <article class="inventory-item">
+        <div class="inventory-item-heading">
+          <div>
+            <h3>${escapeHtml(item.name)}</h3>
+            <span class="inventory-status ${item.low_stock ? "low" : "ok"}">${item.low_stock ? "Low stock" : "In stock"}</span>
+          </div>
+          <strong class="inventory-on-hand">${formatQuantity(item.on_hand)} ${escapeHtml(item.unit)}</strong>
+        </div>
+        <div class="inventory-item-meta">
+          <span>Alert at ${formatQuantity(item.reorder_level)} ${escapeHtml(item.unit)}</span>
+          ${item.notes ? `<span>${escapeHtml(item.notes)}</span>` : ""}
+        </div>
+        <div class="toolbar-actions inventory-actions">
+          <button type="button" class="secondary inventory-action" data-action="restock" data-id="${item.id}">Restock</button>
+          <button type="button" class="secondary inventory-action" data-action="use" data-id="${item.id}">Use stock</button>
+          <button type="button" class="secondary inventory-action" data-action="edit" data-id="${item.id}">Edit</button>
+          <button type="button" class="delete-btn inventory-action" data-action="delete" data-id="${item.id}" title="Remove item" aria-label="Remove item">Remove</button>
+        </div>
+      </article>
+    `)
+    .join("");
+
+  document.getElementById("inventory-movements-empty").style.display = inventory.movements.length ? "none" : "block";
+  inventoryMovementsList.innerHTML = inventory.movements
+    .map((movement) => {
+      const isRestock = movement.movement_type === "restock";
+      return `
+        <div class="inventory-movement">
+          <div>
+            <strong>${escapeHtml(movement.item_name)}</strong>
+            <span>${formatDate(movement.date)} · ${isRestock ? "Restocked" : "Used"}</span>
+            ${movement.note ? `<small>${escapeHtml(movement.note)}</small>` : ""}
+          </div>
+          <div class="inventory-movement-amount ${isRestock ? "restock" : "use"}">
+            ${isRestock ? "+" : "−"}${formatQuantity(movement.quantity)} ${escapeHtml(movement.item_unit)}
+            <small>Balance: ${formatQuantity(movement.balance_after)} ${escapeHtml(movement.item_unit)}</small>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function loadInventory() {
+  try {
+    renderInventory(await apiCall(`/api/projects/${projectId}/inventory`));
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+document.getElementById("inventory-item-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  try {
+    await apiCall(`/api/projects/${projectId}/inventory`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: document.getElementById("inventory-name").value,
+        unit: document.getElementById("inventory-unit").value,
+        initial_quantity: document.getElementById("inventory-initial").value,
+        reorder_level: document.getElementById("inventory-reorder").value,
+        notes: document.getElementById("inventory-notes").value,
+      }),
+    });
+    form.reset();
+    document.getElementById("inventory-initial").value = "0";
+    document.getElementById("inventory-reorder").value = "0";
+    await loadInventory();
+    showToast("Stock item added", { type: "success" });
+    clearError();
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+function setInventoryModalMode(mode) {
+  document.getElementById("inventory-modal-mode").value = mode;
+  const editFields = document.getElementById("inventory-edit-fields");
+  const movementFields = document.getElementById("inventory-movement-fields");
+  editFields.style.display = mode === "edit" ? "block" : "none";
+  movementFields.style.display = mode === "movement" ? "block" : "none";
+  editFields.querySelectorAll("[required]").forEach((field) => {
+    field.required = mode === "edit";
+  });
+  movementFields.querySelectorAll("[required]").forEach((field) => {
+    field.required = mode === "movement";
+  });
+}
+
+function openInventoryMovement(item, movementType) {
+  setInventoryModalMode("movement");
+  document.getElementById("inventory-modal-item-id").value = item.id;
+  document.getElementById("inventory-modal-movement-type").value = movementType;
+  document.getElementById("inventory-modal-title").textContent =
+    `${movementType === "restock" ? "Restock" : "Use"} ${item.name}`;
+  document.getElementById("inventory-movement-quantity").value = "";
+  document.getElementById("inventory-movement-date").value = todayISO();
+  document.getElementById("inventory-movement-note").value = "";
+  inventoryModal.style.display = "flex";
+}
+
+function openInventoryEdit(item) {
+  setInventoryModalMode("edit");
+  document.getElementById("inventory-modal-item-id").value = item.id;
+  document.getElementById("inventory-modal-title").textContent = `Edit ${item.name}`;
+  document.getElementById("inventory-edit-name").value = item.name;
+  document.getElementById("inventory-edit-unit").value = item.unit;
+  document.getElementById("inventory-edit-reorder").value = item.reorder_level;
+  document.getElementById("inventory-edit-notes").value = item.notes;
+  inventoryModal.style.display = "flex";
+}
+
+inventoryItemsList.addEventListener("click", async (event) => {
+  const button = event.target.closest(".inventory-action");
+  if (!button) return;
+  const item = currentInventoryItems.find((entry) => entry.id === Number(button.dataset.id));
+  if (!item) return;
+
+  if (button.dataset.action === "restock" || button.dataset.action === "use") {
+    openInventoryMovement(item, button.dataset.action);
+    return;
+  }
+  if (button.dataset.action === "edit") {
+    openInventoryEdit(item);
+    return;
+  }
+  if (!confirm(`Remove ${item.name} and its stock movement history?`)) return;
+
+  try {
+    await apiCall(`/api/projects/${projectId}/inventory/${item.id}`, { method: "DELETE" });
+    await loadInventory();
+    showToast("Stock item removed");
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("inventory-modal-cancel").addEventListener("click", () => {
+  inventoryModal.style.display = "none";
+});
+inventoryModal.addEventListener("click", (event) => {
+  if (event.target === inventoryModal) inventoryModal.style.display = "none";
+});
+
+inventoryModalForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const mode = document.getElementById("inventory-modal-mode").value;
+  const itemId = document.getElementById("inventory-modal-item-id").value;
+  try {
+    if (mode === "edit") {
+      await apiCall(`/api/projects/${projectId}/inventory/${itemId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: document.getElementById("inventory-edit-name").value,
+          unit: document.getElementById("inventory-edit-unit").value,
+          reorder_level: document.getElementById("inventory-edit-reorder").value,
+          notes: document.getElementById("inventory-edit-notes").value,
+        }),
+      });
+    } else {
+      await apiCall(`/api/projects/${projectId}/inventory/${itemId}/movements`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: document.getElementById("inventory-modal-movement-type").value,
+          quantity: document.getElementById("inventory-movement-quantity").value,
+          date: document.getElementById("inventory-movement-date").value,
+          note: document.getElementById("inventory-movement-note").value,
+        }),
+      });
+    }
+    inventoryModal.style.display = "none";
+    await loadInventory();
+    showToast(mode === "edit" ? "Stock item updated" : "Stock updated", { type: "success" });
+    clearError();
+  } catch (err) {
+    showError(err.message);
+  }
+});
 
 document.getElementById("activity-filter-btn").addEventListener("click", loadActivity);
 document.getElementById("activity-clear-btn").addEventListener("click", () => {
@@ -206,7 +407,7 @@ document.getElementById("rename-project-form").addEventListener("submit", async 
 });
 
 document.getElementById("delete-project-btn").addEventListener("click", async () => {
-  if (!confirm("Remove this project? Its sales and expenses will stay in your tracker, but will no longer count toward a project total.")) {
+  if (!confirm("Remove this project? Its sales and expenses will stay in your tracker, but its stock items and movement history will be deleted.")) {
     return;
   }
   try {

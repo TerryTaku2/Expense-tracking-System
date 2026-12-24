@@ -43,6 +43,58 @@
     </div>
 
     <div class="card fade-in">
+      <div class="inventory-header">
+        <div>
+          <div class="section-title">Stock & materials</div>
+          <p class="project-note">Track stock separately for this project. Log purchases as expenses too if you want them included in profit.</p>
+        </div>
+        <div class="inventory-counts">
+          <span><strong id="inventory-item-count">0</strong> items</span>
+          <span class="inventory-low-count"><strong id="inventory-low-count">0</strong> low stock</span>
+        </div>
+      </div>
+
+      <form id="inventory-item-form" class="inline-form inventory-item-form">
+        <div class="field">
+          <label for="inventory-name">Item</label>
+          <input type="text" id="inventory-name" maxlength="80" placeholder="e.g. Cement" required />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="inventory-unit">Unit</label>
+            <input type="text" id="inventory-unit" maxlength="30" placeholder="e.g. bags" required />
+          </div>
+          <div class="field">
+            <label for="inventory-initial">Starting stock</label>
+            <input type="number" id="inventory-initial" min="0" step="0.01" value="0" required />
+          </div>
+          <div class="field">
+            <label for="inventory-reorder">Low-stock warning at</label>
+            <input type="number" id="inventory-reorder" min="0" step="0.01" value="0" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="inventory-notes">Notes <span class="optional-tag">(optional)</span></label>
+          <input type="text" id="inventory-notes" maxlength="300" placeholder="Supplier, size, or other details" />
+        </div>
+        <button type="submit" class="primary">Add stock item</button>
+      </form>
+
+      <div id="inventory-items" class="inventory-items"></div>
+      <div class="empty-state" id="inventory-empty" style="display:none;">
+        <div>No stock items yet. Add materials or equipment needed for this project.</div>
+      </div>
+
+      <div class="inventory-history">
+        <div class="section-title">Stock movement history</div>
+        <div id="inventory-movements" class="inventory-movements"></div>
+        <div class="empty-state" id="inventory-movements-empty" style="display:none;">
+          <div>Restocks and usage will appear here.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card fade-in">
       <div class="section-title">Log project activity</div>
       <div class="setup-options" id="project-entry-types">
         <button type="button" class="setup-option active" data-entry-type="expense">Expense</button>
@@ -107,7 +159,7 @@
 
     <div class="project-danger-zone">
       <button type="button" class="delete-btn" id="delete-project-btn">Remove project</button>
-      <span>Removing a project keeps its transactions in your tracker, but unassigns them from project totals.</span>
+      <span>Removing a project keeps its sales and expenses in your tracker, but deletes its stock items and movement history.</span>
     </div>
 
     <div class="modal-backdrop" id="edit-activity-backdrop" style="display:none;">
@@ -133,6 +185,55 @@
           <div class="field-row">
             <button type="button" class="secondary" id="edit-activity-cancel" style="flex:1;">Cancel</button>
             <button type="submit" class="primary" style="flex:1;">Save changes</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="modal-backdrop" id="inventory-modal-backdrop" style="display:none;">
+      <div class="card modal-card">
+        <div class="section-title" id="inventory-modal-title">Update stock</div>
+        <form id="inventory-modal-form" class="inline-form">
+          <input type="hidden" id="inventory-modal-mode" />
+          <input type="hidden" id="inventory-modal-item-id" />
+          <input type="hidden" id="inventory-modal-movement-type" />
+          <div id="inventory-edit-fields" style="display:none;">
+            <div class="field">
+              <label for="inventory-edit-name">Item</label>
+              <input type="text" id="inventory-edit-name" maxlength="80" required />
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="inventory-edit-unit">Unit</label>
+                <input type="text" id="inventory-edit-unit" maxlength="30" required />
+              </div>
+              <div class="field">
+                <label for="inventory-edit-reorder">Low-stock warning at</label>
+                <input type="number" id="inventory-edit-reorder" min="0" step="0.01" required />
+              </div>
+            </div>
+            <div class="field">
+              <label for="inventory-edit-notes">Notes</label>
+              <input type="text" id="inventory-edit-notes" maxlength="300" />
+            </div>
+          </div>
+          <div id="inventory-movement-fields" style="display:none;">
+            <div class="field">
+              <label for="inventory-movement-quantity">Quantity</label>
+              <input type="number" id="inventory-movement-quantity" min="0.01" step="0.01" required />
+            </div>
+            <div class="field">
+              <label for="inventory-movement-date">Date</label>
+              <input type="date" id="inventory-movement-date" required />
+            </div>
+            <div class="field">
+              <label for="inventory-movement-note">Note <span class="optional-tag">(optional)</span></label>
+              <input type="text" id="inventory-movement-note" maxlength="300" />
+            </div>
+          </div>
+          <div class="field-row">
+            <button type="button" class="secondary" id="inventory-modal-cancel" style="flex:1;">Cancel</button>
+            <button type="submit" class="primary" style="flex:1;">Save</button>
           </div>
         </form>
       </div>

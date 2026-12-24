@@ -460,6 +460,127 @@ def add_project_activity(project_id):
     return jsonify({"entry_id": entry_id}), 201
 
 
+@app.route("/api/projects/<int:project_id>/inventory")
+@login_required
+def get_project_inventory(project_id):
+    if database.get_project(current_user.id, project_id) is None:
+        return jsonify({"error": "project not found"}), 404
+    return jsonify(database.get_inventory(current_user.id, project_id))
+
+
+@app.route("/api/projects/<int:project_id>/inventory", methods=["POST"])
+@login_required
+def add_project_inventory_item(project_id):
+    if database.get_project(current_user.id, project_id) is None:
+        return jsonify({"error": "project not found"}), 404
+    data = request.get_json(force=True)
+    name = (data.get("name") or "").strip()
+    unit = (data.get("unit") or "").strip()
+    notes = (data.get("notes") or "").strip()
+    if not name:
+        return jsonify({"error": "item name is required"}), 400
+    if not unit:
+        return jsonify({"error": "unit is required"}), 400
+    if len(name) > 80 or len(unit) > 30 or len(notes) > 300:
+        return jsonify({"error": "item name, unit, or notes exceed the allowed length"}), 400
+    try:
+        initial_quantity = float(data.get("initial_quantity", 0))
+        reorder_level = float(data.get("reorder_level", 0))
+    except (TypeError, ValueError):
+        return jsonify({"error": "stock quantities must be numbers"}), 400
+    if not math.isfinite(initial_quantity) or not math.isfinite(reorder_level):
+        return jsonify({"error": "stock quantities must be finite numbers"}), 400
+    if initial_quantity < 0 or reorder_level < 0:
+        return jsonify({"error": "stock quantities cannot be negative"}), 400
+
+    item_id = database.create_inventory_item(
+        current_user.id, project_id, name, unit, initial_quantity, reorder_level, notes
+    )
+    if item_id is None:
+        if database.get_project(current_user.id, project_id) is None:
+            return jsonify({"error": "project not found"}), 404
+        return jsonify({"error": "an item with that name already exists in this project"}), 409
+    return jsonify(database.get_inventory(current_user.id, project_id)), 201
+
+
+@app.route("/api/projects/<int:project_id>/inventory/<int:item_id>", methods=["PUT"])
+@login_required
+def edit_project_inventory_item(project_id, item_id):
+    if database.get_project(current_user.id, project_id) is None:
+        return jsonify({"error": "project not found"}), 404
+    current_items = database.get_inventory(current_user.id, project_id)["items"]
+    if not any(item["id"] == item_id for item in current_items):
+        return jsonify({"error": "stock item not found"}), 404
+    data = request.get_json(force=True)
+    name = (data.get("name") or "").strip()
+    unit = (data.get("unit") or "").strip()
+    notes = (data.get("notes") or "").strip()
+    if not name or not unit:
+        return jsonify({"error": "item name and unit are required"}), 400
+    if len(name) > 80 or len(unit) > 30 or len(notes) > 300:
+        return jsonify({"error": "item name, unit, or notes exceed the allowed length"}), 400
+    try:
+        reorder_level = float(data.get("reorder_level", 0))
+    except (TypeError, ValueError):
+        return jsonify({"error": "reorder level must be a number"}), 400
+    if not math.isfinite(reorder_level):
+        return jsonify({"error": "reorder level must be a finite number"}), 400
+    if reorder_level < 0:
+        return jsonify({"error": "reorder level cannot be negative"}), 400
+
+    if not database.update_inventory_item(
+        current_user.id, project_id, item_id, name, unit, reorder_level, notes
+    ):
+        return jsonify({"error": "an item with that name already exists in this project"}), 409
+    return jsonify(database.get_inventory(current_user.id, project_id))
+
+
+@app.route("/api/projects/<int:project_id>/inventory/<int:item_id>", methods=["DELETE"])
+@login_required
+def remove_project_inventory_item(project_id, item_id):
+    if not database.delete_inventory_item(current_user.id, project_id, item_id):
+        return jsonify({"error": "stock item not found"}), 404
+    return jsonify(database.get_inventory(current_user.id, project_id))
+
+
+@app.route("/api/projects/<int:project_id>/inventory/<int:item_id>/movements", methods=["POST"])
+@login_required
+def add_project_inventory_movement(project_id, item_id):
+    if database.get_project(current_user.id, project_id) is None:
+        return jsonify({"error": "project not found"}), 404
+    data = request.get_json(force=True)
+    movement_type = data.get("type")
+    if movement_type not in ("restock", "use"):
+        return jsonify({"error": "type must be 'restock' or 'use'"}), 400
+    try:
+        quantity = float(data.get("quantity"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "quantity must be a number"}), 400
+    if not math.isfinite(quantity):
+        return jsonify({"error": "quantity must be a finite number"}), 400
+    if quantity <= 0:
+        return jsonify({"error": "quantity must be greater than zero"}), 400
+
+    movement_date = data.get("date") or date.today().isoformat()
+    try:
+        if date.fromisoformat(movement_date).isoformat() != movement_date:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"error": "date must use YYYY-MM-DD format"}), 400
+    note = (data.get("note") or "").strip()
+    if len(note) > 300:
+        return jsonify({"error": "note must be 300 characters or fewer"}), 400
+
+    _, error = database.adjust_inventory(
+        current_user.id, project_id, item_id, movement_type, quantity, movement_date, note
+    )
+    if error == "not_found":
+        return jsonify({"error": "stock item not found"}), 404
+    if error == "insufficient_stock":
+        return jsonify({"error": "not enough stock available for this use"}), 400
+    return jsonify(database.get_inventory(current_user.id, project_id))
+
+
 @app.route("/api/projects", methods=["POST"])
 @login_required
 def add_project():
@@ -906,6 +1027,11 @@ def restore():
     if not isinstance(data, dict) or not required_keys.issubset(data.keys()):
         return jsonify({"error": "backup file is missing expected data"}), 400
     if not all(isinstance(data[key], list) for key in required_keys):
+        return jsonify({"error": "backup file is malformed"}), 400
+    if any(
+        key in data and not isinstance(data[key], list)
+        for key in ("projects", "inventory_items", "inventory_movements")
+    ):
         return jsonify({"error": "backup file is malformed"}), 400
 
     try:
