@@ -1,4 +1,4 @@
-const CACHE_NAME = "expense-tracker-v6";
+const CACHE_NAME = "expense-tracker-v7";
 // Only truly static, account-agnostic assets. Page navigations are
 // deliberately excluded: the topbar is server-rendered with the logged-in
 // user's email/business name baked into the HTML, so caching a page and
@@ -47,12 +47,21 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+    (async () => {
+      const cachedResponse = await caches.match(event.request);
+      try {
+        const response = await fetch(event.request);
+        if (response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(event.request, response.clone());
+        } else if (response.status >= 500 && cachedResponse) {
+          return cachedResponse;
+        }
         return response;
-      })
-      .catch(() => caches.match(event.request))
+      } catch (error) {
+        if (cachedResponse) return cachedResponse;
+        throw error;
+      }
+    })()
   );
 });

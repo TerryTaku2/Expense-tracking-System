@@ -60,7 +60,28 @@ function categoryDot(category, sizeClass) {
 // the page, so send the user to log back in instead of leaving them
 // looking at a stuck "authentication required" error with no way forward.
 async function apiCall(url, options) {
-  const res = await fetch(url, options);
+  const requestOptions = options || {};
+  const isReadOnly = (requestOptions.method || "GET").toUpperCase() === "GET";
+  const maxAttempts = isReadOnly ? 3 : 1;
+  let res;
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(url, requestOptions);
+    } catch (err) {
+      if (!isReadOnly || attempt >= maxAttempts - 1 || err.name === "AbortError") {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300 * 2 ** attempt));
+      continue;
+    }
+
+    if (!isReadOnly || attempt >= maxAttempts - 1 || ![502, 503, 504].includes(res.status)) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300 * 2 ** attempt));
+  }
+
   if (res.status === 401) {
     window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     return new Promise(() => {}); // navigating away; nothing should act on this
