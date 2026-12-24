@@ -112,6 +112,14 @@ async function loadProjects() {
     [expenseProject, editProject].forEach((select) => {
       select.innerHTML = options;
     });
+    const params = new URLSearchParams(window.location.search);
+    const requestedProject = params.get("project_id");
+    if (projects.some((project) => String(project.id) === requestedProject)) {
+      expenseProject.value = requestedProject;
+    }
+    if (params.get("type") === "income") {
+      entryTypeOptions.querySelector('[data-type="income"]').click();
+    }
   } catch (err) {
     showError(err.message);
   }

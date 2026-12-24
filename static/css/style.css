@@ -1377,6 +1377,144 @@ svg.icon {
   margin: 16px 0 0;
 }
 
+.project-heading h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.project-heading h3 a:hover,
+.project-open-link:hover,
+.project-back-link:hover {
+  color: var(--primary);
+}
+
+.project-open-link,
+.project-back-link {
+  display: inline-block;
+  margin-top: 12px;
+  color: var(--primary);
+  font-size: 0.83rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.project-back-link {
+  margin: 0 0 5px;
+}
+
+.project-detail-title {
+  align-items: flex-end;
+}
+
+.project-tools {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.project-tools .section-title {
+  margin-bottom: 0;
+}
+
+.project-rename-form {
+  flex: 0 1 360px;
+}
+
+.project-rename-form label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.project-rename-form input {
+  min-width: 0;
+  flex: 1;
+}
+
+.project-date-filters {
+  margin-bottom: 18px;
+}
+
+.project-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.project-day {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.project-day-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.project-day-header h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.project-day-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 0.78rem;
+}
+
+.project-day-totals strong {
+  margin-left: 3px;
+}
+
+.project-day .expense-list {
+  gap: 6px;
+}
+
+.project-activity-item {
+  padding: 10px 12px;
+}
+
+.project-sale-icon {
+  background: var(--success);
+}
+
+.project-danger-zone {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 4px 24px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.project-danger-zone .delete-btn {
+  width: auto;
+  color: var(--danger);
+}
+
+@media (max-width: 640px) {
+  .project-detail-title,
+  .project-tools {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .project-rename-form {
+    flex: 1 1 auto;
+  }
+}
+
 /* Auth pages */
 .auth-page {
   min-height: 100vh;

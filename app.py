@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import math
 import os
 import secrets
 from datetime import date, datetime, timedelta
@@ -245,6 +246,15 @@ def projects_page():
     return render_template("projects.html", active_page="projects")
 
 
+@app.route("/projects/<int:project_id>")
+@login_required
+def project_detail_page(project_id):
+    project = database.get_project(current_user.id, project_id)
+    if project is None:
+        abort(404)
+    return render_template("project_detail.html", active_page="projects", project=project)
+
+
 @app.route("/budgets")
 @login_required
 def budgets_page():
@@ -352,6 +362,102 @@ def _validate_project_id(value):
 @login_required
 def get_projects():
     return jsonify(database.get_projects(current_user.id))
+
+
+@app.route("/api/projects/<int:project_id>")
+@login_required
+def get_project_detail(project_id):
+    if database.get_project(current_user.id, project_id) is None:
+        return jsonify({"error": "project not found"}), 404
+    project = next((item for item in database.get_projects(current_user.id)
+                    if item["id"] == project_id), None)
+    if project is None:
+        return jsonify({"error": "project not found"}), 404
+    return jsonify(project)
+
+
+@app.route("/api/projects/<int:project_id>", methods=["PUT"])
+@login_required
+def edit_project(project_id):
+    if database.get_project(current_user.id, project_id) is None:
+        return jsonify({"error": "project not found"}), 404
+    data = request.get_json(force=True)
+    name = (data.get("name") or "").strip()
+    if not name:
+        return jsonify({"error": "project name is required"}), 400
+    if len(name) > 80:
+        return jsonify({"error": "project name must be 80 characters or fewer"}), 400
+    if not database.rename_project(current_user.id, project_id, name):
+        return jsonify({"error": "a project with that name already exists"}), 409
+    project = next((item for item in database.get_projects(current_user.id)
+                    if item["id"] == project_id), None)
+    if project is None:
+        return jsonify({"error": "project not found"}), 404
+    return jsonify(project)
+
+
+@app.route("/api/projects/<int:project_id>/activity")
+@login_required
+def get_project_activity(project_id):
+    if database.get_project(current_user.id, project_id) is None:
+        return jsonify({"error": "project not found"}), 404
+    date_from = request.args.get("date_from") or None
+    date_to = request.args.get("date_to") or None
+    try:
+        if date_from and date.fromisoformat(date_from).isoformat() != date_from:
+            raise ValueError
+        if date_to and date.fromisoformat(date_to).isoformat() != date_to:
+            raise ValueError
+    except ValueError:
+        return jsonify({"error": "dates must use YYYY-MM-DD format"}), 400
+    if date_from and date_to and date_from > date_to:
+        return jsonify({"error": "date_from must be on or before date_to"}), 400
+    return jsonify(database.get_project_activity(
+        current_user.id, project_id, date_from=date_from, date_to=date_to
+    ))
+
+
+@app.route("/api/projects/<int:project_id>/activity", methods=["POST"])
+@login_required
+def add_project_activity(project_id):
+    if database.get_project(current_user.id, project_id) is None:
+        return jsonify({"error": "project not found"}), 404
+    data = request.get_json(force=True)
+    entry_type = data.get("type")
+    if entry_type not in ("sale", "expense"):
+        return jsonify({"error": "type must be 'sale' or 'expense'"}), 400
+
+    day_date = data.get("date") or date.today().isoformat()
+    try:
+        if date.fromisoformat(day_date).isoformat() != day_date:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"error": "date must use YYYY-MM-DD format"}), 400
+
+    description = (data.get("description") or "").strip()
+    category = (data.get("category") or "").strip() or "Other"
+    amount = data.get("amount")
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        return jsonify({"error": "amount must be a number"}), 400
+    if not math.isfinite(amount):
+        return jsonify({"error": "amount must be a finite number"}), 400
+    if amount <= 0:
+        return jsonify({"error": "amount must be greater than zero"}), 400
+
+    if entry_type == "sale":
+        description = (description or "Sale")[:120]
+    else:
+        category = category[:40]
+        description = (description or category)[:120]
+
+    day = database.ensure_day(current_user.id, day_date)
+    if entry_type == "sale":
+        entry_id = database.add_income(day["id"], description, amount, project_id)
+    else:
+        entry_id = database.add_expense(day["id"], description, category, amount, project_id)
+    return jsonify({"entry_id": entry_id}), 201
 
 
 @app.route("/api/projects", methods=["POST"])
@@ -583,6 +689,25 @@ def add_income():
 @login_required
 def delete_income(income_id):
     day_date = database.delete_income(current_user.id, income_id)
+    if day_date is None:
+        return jsonify({"error": "income entry not found"}), 404
+    return _day_response(day_date)
+
+
+@app.route("/api/income/<int:income_id>", methods=["PUT"])
+@login_required
+def edit_income(income_id):
+    data = request.get_json(force=True)
+    description = (data.get("description") or "").strip() or "Income"
+    amount = data.get("amount")
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        return jsonify({"error": "amount must be a number"}), 400
+    if amount <= 0:
+        return jsonify({"error": "amount must be greater than zero"}), 400
+
+    day_date = database.update_income(current_user.id, income_id, description, amount)
     if day_date is None:
         return jsonify({"error": "income entry not found"}), 404
     return _day_response(day_date)

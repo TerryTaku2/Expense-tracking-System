@@ -333,6 +333,19 @@ def upsert_day(user_id, day_date, starting_balance):
     conn.commit()
 
 
+def ensure_day(user_id, day_date, starting_balance=0):
+    conn = get_connection()
+    conn.execute(
+        """
+        INSERT INTO days (user_id, date, starting_balance) VALUES (?, ?, ?)
+        ON CONFLICT(user_id, date) DO NOTHING
+        """,
+        (user_id, day_date, starting_balance),
+    )
+    conn.commit()
+    return get_day(user_id, day_date)
+
+
 def get_previous_day(user_id, before_date):
     row = get_connection().execute(
         """
@@ -364,6 +377,25 @@ def get_project(user_id, project_id):
     return dict(row) if row else None
 
 
+def rename_project(user_id, project_id, name):
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE projects SET name = ? WHERE id = ? AND user_id = ?",
+            (name, project_id, user_id),
+        )
+    except sqlite3.IntegrityError:
+        duplicate = conn.execute(
+            "SELECT 1 FROM projects WHERE user_id = ? AND name = ? AND id != ?",
+            (user_id, name, project_id),
+        ).fetchone()
+        if duplicate is None:
+            raise
+        return False
+    conn.commit()
+    return cur.rowcount > 0
+
+
 def get_projects(user_id):
     rows = get_connection().execute(
         """
@@ -390,6 +422,37 @@ def get_projects(user_id):
     for project in projects:
         project["profit"] = project["sales"] - project["expenses"]
     return projects
+
+
+def get_project_activity(user_id, project_id, date_from=None, date_to=None):
+    sql = """
+        SELECT * FROM (
+            SELECT e.id, d.date, 'expense' AS type, e.description, e.category,
+                   e.amount, e.created_at
+            FROM expenses e
+            JOIN days d ON d.id = e.day_id
+            JOIN projects p ON p.id = e.project_id
+            WHERE p.id = ? AND p.user_id = ? AND d.user_id = ? AND e.deleted_at IS NULL
+            UNION ALL
+            SELECT i.id, d.date, 'sale' AS type, i.description, NULL AS category,
+                   i.amount, i.created_at
+            FROM income i
+            JOIN days d ON d.id = i.day_id
+            JOIN projects p ON p.id = i.project_id
+            WHERE p.id = ? AND p.user_id = ? AND d.user_id = ?
+        ) activity
+        WHERE 1 = 1
+    """
+    params = [project_id, user_id, user_id, project_id, user_id, user_id]
+    if date_from:
+        sql += " AND date >= ?"
+        params.append(date_from)
+    if date_to:
+        sql += " AND date <= ?"
+        params.append(date_to)
+    sql += " ORDER BY date DESC, created_at DESC, id DESC"
+    rows = get_connection().execute(sql, params).fetchall()
+    return [dict(row) for row in rows]
 
 
 def create_project(user_id, name):
@@ -587,11 +650,12 @@ def get_income(day_id):
 
 def add_income(day_id, description, amount, project_id=None):
     conn = get_connection()
-    conn.execute(
+    cur = conn.execute(
         "INSERT INTO income (day_id, description, amount, project_id) VALUES (?, ?, ?, ?)",
         (day_id, description, amount, project_id),
     )
     conn.commit()
+    return cur.lastrowid
 
 
 def delete_income(user_id, income_id):
@@ -606,6 +670,29 @@ def delete_income(user_id, income_id):
     if row is None:
         return None
     conn.execute("DELETE FROM income WHERE id = ?", (income_id,))
+    conn.commit()
+    return row["date"]
+
+
+def update_income(user_id, income_id, description, amount):
+    conn = get_connection()
+    row = conn.execute(
+        """
+        SELECT d.date AS date FROM income i
+        JOIN days d ON d.id = i.day_id
+        WHERE i.id = ? AND d.user_id = ?
+        """,
+        (income_id, user_id),
+    ).fetchone()
+    if row is None:
+        return None
+    conn.execute(
+        """
+        UPDATE income SET description = ?, amount = ?
+        WHERE id = ? AND day_id IN (SELECT id FROM days WHERE user_id = ?)
+        """,
+        (description, amount, income_id, user_id),
+    )
     conn.commit()
     return row["date"]
 

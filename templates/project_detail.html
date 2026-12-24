@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>{{ project.name }} | T-Tech Connect</title>
+  {% include "_pwa_head.html" %}
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  {% include "_icons.html" %}
+  {% include "_topbar.html" %}
+
+  <main data-project-id="{{ project.id }}">
+    <div class="date-row project-detail-title">
+      <div>
+        <a class="project-back-link" href="/projects">← All projects</a>
+        <h1 class="page-heading" id="project-title">{{ project.name }}</h1>
+      </div>
+    </div>
+
+    <div id="error-banner" class="error-banner"></div>
+
+    <div class="card fade-in">
+      <div class="section-title">All-time project totals</div>
+      <div class="project-totals">
+        <div class="project-total">
+          <div class="stat-value" id="project-sales">$0.00</div>
+          <div class="stat-label">Sales</div>
+        </div>
+        <div class="project-total">
+          <div class="stat-value" id="project-expenses">$0.00</div>
+          <div class="stat-label">Expenses</div>
+        </div>
+        <div class="project-total">
+          <div class="stat-value" id="project-profit">$0.00</div>
+          <div class="stat-label">Profit</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card fade-in">
+      <div class="section-title">Log project activity</div>
+      <div class="setup-options" id="project-entry-types">
+        <button type="button" class="setup-option active" data-entry-type="expense">Expense</button>
+        <button type="button" class="setup-option" data-entry-type="sale">Sale</button>
+      </div>
+      <form id="project-entry-form" class="inline-form">
+        <div class="field">
+          <label for="entry-description">Description <span class="optional-tag">(optional)</span></label>
+          <input type="text" id="entry-description" maxlength="120" placeholder="e.g. Materials or client payment" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="entry-amount">Amount</label>
+            <input type="number" id="entry-amount" min="0.01" step="0.01" placeholder="0.00" required />
+          </div>
+          <div class="field" id="entry-category-field">
+            <label for="entry-category">Expense category</label>
+            <input type="text" id="entry-category" maxlength="40" placeholder="e.g. Materials" />
+          </div>
+          <div class="field">
+            <label for="entry-date">Date</label>
+            <input type="date" id="entry-date" required />
+          </div>
+        </div>
+        <button type="submit" class="primary" id="entry-submit-btn">Add expense</button>
+      </form>
+      <p class="project-note">If this date has no daily starting balance yet, it will be created with a $0 balance. Existing balances are never changed.</p>
+    </div>
+
+    <div class="card fade-in">
+      <div class="project-tools">
+        <div>
+          <div class="section-title">Daily activity</div>
+        </div>
+        <form id="rename-project-form" class="project-rename-form">
+          <label for="project-name">Project name</label>
+          <div class="toolbar-actions">
+            <input type="text" id="project-name" value="{{ project.name }}" maxlength="80" required />
+            <button type="submit" class="secondary">Rename</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="filter-row project-date-filters">
+        <div class="field">
+          <label for="activity-date-from">From</label>
+          <input type="date" id="activity-date-from" />
+        </div>
+        <div class="field">
+          <label for="activity-date-to">To</label>
+          <input type="date" id="activity-date-to" />
+        </div>
+        <button type="button" class="secondary" id="activity-filter-btn">Filter</button>
+        <button type="button" class="secondary" id="activity-clear-btn">Clear</button>
+      </div>
+
+      <div id="project-activity" class="project-activity"></div>
+      <div class="empty-state" id="project-activity-empty" style="display:none;">
+        <div>No sales or expenses for this period yet. Use the buttons above to log this project’s activity.</div>
+      </div>
+    </div>
+
+    <div class="project-danger-zone">
+      <button type="button" class="delete-btn" id="delete-project-btn">Remove project</button>
+      <span>Removing a project keeps its transactions in your tracker, but unassigns them from project totals.</span>
+    </div>
+
+    <div class="modal-backdrop" id="edit-activity-backdrop" style="display:none;">
+      <div class="card modal-card">
+        <div class="section-title" id="edit-activity-title">Edit entry</div>
+        <form id="edit-activity-form" class="inline-form">
+          <input type="hidden" id="edit-activity-id" />
+          <input type="hidden" id="edit-activity-type" />
+          <div class="field">
+            <label for="edit-activity-description">Description</label>
+            <input type="text" id="edit-activity-description" maxlength="120" />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="edit-activity-amount">Amount</label>
+              <input type="number" id="edit-activity-amount" min="0.01" step="0.01" required />
+            </div>
+            <div class="field" id="edit-activity-category-field">
+              <label for="edit-activity-category">Category</label>
+              <input type="text" id="edit-activity-category" maxlength="40" />
+            </div>
+          </div>
+          <div class="field-row">
+            <button type="button" class="secondary" id="edit-activity-cancel" style="flex:1;">Cancel</button>
+            <button type="submit" class="primary" style="flex:1;">Save changes</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/project_detail.js') }}"></script>
+</body>
+</html>

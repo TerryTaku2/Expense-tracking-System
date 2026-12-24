@@ -36,7 +36,7 @@ function renderProjects(projects) {
       return `
         <article class="project-row">
           <div class="project-heading">
-            <h3>${escapeHtml(project.name)}</h3>
+            <h3><a href="/projects/${project.id}">${escapeHtml(project.name)}</a></h3>
             <button type="button" class="delete-btn project-delete" data-id="${project.id}" title="Remove project" aria-label="Remove project">
               <svg class="icon"><use href="#icon-delete"/></svg>
             </button>
@@ -47,6 +47,7 @@ function renderProjects(projects) {
             <div><span>Profit</span><strong style="color:${profitColor};">${formatMoney(project.profit)}</strong></div>
           </div>
           <div class="project-entry-count">${project.entry_count} transaction${project.entry_count === 1 ? "" : "s"}</div>
+          <a class="project-open-link" href="/projects/${project.id}">View daily activity</a>
         </article>
       `;
     })
